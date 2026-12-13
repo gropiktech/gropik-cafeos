@@ -31,6 +31,38 @@ public sealed class PcRegistry(Db db, Audit audit, SessionStore sessions, Mainte
 
     public object Pair(PairReq r)
     {
+        var name = (r.Name ?? "").Trim();
+        if (name.Length is < 1 or > 40)
+        {
+            RejectPairAttempt();
+            throw new ApiException(400, "PC name must be 1 to 40 characters.");
+        }
+
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        var id = db.Tx(c =>
+        {
+            var ok = c.Exec("UPDATE pairing_codes SET used=1 WHERE code=$c AND used=0 AND expires_at > $n",
+                ("$c", (r.Code ?? "").Trim()), ("$n", Db.Iso(DateTimeOffset.UtcNow)));
+            if (ok == 0)
+            {
+                RejectPairAttempt();
+                throw new ApiException(400, "Invalid or expired pairing code.");
+            }
+            if (c.Scalar<long>("SELECT COUNT(*) FROM pcs WHERE name=$n", ("$n", name)) > 0)
+            {
+                RejectPairAttempt();
+                throw new ApiException(409, "A PC with this name already exists.");
+            }
+            c.Exec("INSERT INTO pcs(name,key_hash,mac,paired_at) VALUES($n,$k,$m,$t)",
+                ("$n", name), ("$k", Sha(key)), ("$m", r.Mac), ("$t", Db.Iso(DateTimeOffset.UtcNow)));
+            return c.Scalar<long>("SELECT last_insert_rowid()");
+        });
+        audit.Write(null, id, "pc.paired", name);
+        return new { pcId = id, key };
+    }
+
+    void RejectPairAttempt()
+    {
         lock (_rl)
         {
             var now = DateTimeOffset.UtcNow;
@@ -38,22 +70,6 @@ public sealed class PcRegistry(Db db, Audit audit, SessionStore sessions, Mainte
             if (_pairAttempts.Count >= 10) throw new ApiException(429, "Too many pairing attempts. Wait a minute.");
             _pairAttempts.Enqueue(now);
         }
-        var name = (r.Name ?? "").Trim();
-        if (name.Length is < 1 or > 40) throw new ApiException(400, "PC name must be 1 to 40 characters.");
-
-        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-        var id = db.Tx(c =>
-        {
-            var ok = c.Exec("UPDATE pairing_codes SET used=1 WHERE code=$c AND used=0 AND expires_at > $n",
-                ("$c", (r.Code ?? "").Trim()), ("$n", Db.Iso(DateTimeOffset.UtcNow)));
-            if (ok == 0) throw new ApiException(400, "Invalid or expired pairing code.");
-            if (c.Scalar<long>("SELECT COUNT(*) FROM pcs WHERE name=$n", ("$n", name)) > 0) throw new ApiException(409, "A PC with this name already exists.");
-            c.Exec("INSERT INTO pcs(name,key_hash,mac,paired_at) VALUES($n,$k,$m,$t)",
-                ("$n", name), ("$k", Sha(key)), ("$m", r.Mac), ("$t", Db.Iso(DateTimeOffset.UtcNow)));
-            return c.Scalar<long>("SELECT last_insert_rowid()");
-        });
-        audit.Write(null, id, "pc.paired", name);
-        return new { pcId = id, key };
     }
 
     /// <summary>Agent token format: "pcId:key".</summary>

@@ -51,6 +51,18 @@ public class ServerTests(ServerFixture srv)
         Assert.Equal(HttpStatusCode.BadRequest, (await anon.PostAsJsonAsync("/api/agent/pair", new { code = "0000-0000", name = "PC-BAD" })).StatusCode);
     }
 
+    [Fact] public async Task Successful_pairings_do_not_consume_the_failed_attempt_limit()
+    {
+        var owner = await srv.SignedIn();
+        for (var i = 0; i < 12; i++)
+        {
+            var code = (await Json(await owner.PostAsync("/api/pairing-codes", null))).GetProperty("code").GetString();
+            var response = await srv.CreateClient().PostAsJsonAsync("/api/agent/pair",
+                new { code, name = "PAIR-RATE-" + Guid.NewGuid().ToString("N")[..8] });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
+
     [Fact] public async Task Session_lifecycle_start_pause_resume_extend_end()
     {
         var owner = await srv.SignedIn();
