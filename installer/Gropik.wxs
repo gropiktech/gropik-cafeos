@@ -35,23 +35,30 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="GropikFolder" Name="Gropik">
         <Directory Id="INSTALLFOLDER" Name="Setup">
-          <!-- every file of the dist folder: server, agent, launcher, setup.ps1, docs -->
-          <Files Include="$(DistDir)\**" />
-
           <!-- Typed options, only the ones that were given. setup.ps1 reads them and deletes the key. -->
-          <Component Id="OptRole" Guid="*"><Condition>ROLE</Condition>
+          <Component Id="OptRole" Guid="*" Condition="ROLE">
             <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Role" Value="[ROLE]" Type="string" KeyPath="yes" /></Component>
-          <Component Id="OptCode" Guid="*"><Condition>PAIRCODE</Condition>
+          <Component Id="OptCode" Guid="*" Condition="PAIRCODE">
             <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Code" Value="[PAIRCODE]" Type="string" KeyPath="yes" /></Component>
-          <Component Id="OptName" Guid="*"><Condition>PCNAME</Condition>
+          <Component Id="OptName" Guid="*" Condition="PCNAME">
             <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Name" Value="[PCNAME]" Type="string" KeyPath="yes" /></Component>
-          <Component Id="OptServer" Guid="*"><Condition>SERVERURL</Condition>
+          <Component Id="OptServer" Guid="*" Condition="SERVERURL">
             <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Server" Value="[SERVERURL]" Type="string" KeyPath="yes" /></Component>
-          <Component Id="OptFingerprint" Guid="*"><Condition>FINGERPRINT</Condition>
+          <Component Id="OptFingerprint" Guid="*" Condition="FINGERPRINT">
             <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Fingerprint" Value="[FINGERPRINT]" Type="string" KeyPath="yes" /></Component>
         </Directory>
       </Directory>
     </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="Gropik CaféOS" Level="1" ConfigurableDirectory="INSTALLFOLDER">
+      <!-- every file of the dist folder: server, agent, launcher, setup.ps1, docs -->
+      <Files Directory="INSTALLFOLDER" Include="$(DistDir)\**" />
+      <ComponentRef Id="OptRole" />
+      <ComponentRef Id="OptCode" />
+      <ComponentRef Id="OptName" />
+      <ComponentRef Id="OptServer" />
+      <ComponentRef Id="OptFingerprint" />
+    </Feature>
 
     <!-- The command lines contain no typed text, so there is nothing to inject. Run from the install folder as the system account. -->
     <CustomAction Id="RunSetup" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
