@@ -28,7 +28,9 @@ function Convert-Directory([string]$DirectoryPath, [string]$RelativePath) {
         $childRelative = if ($RelativePath) { Join-Path $RelativePath $directory.Name } else { $directory.Name }
         $directoryId = Get-DirectoryId $childRelative
         $lines.Add("      <Directory Id=`"$directoryId`" Name=`"$(Escape-Xml $directory.Name)`">")
-        $lines.AddRange((Convert-Directory $directory.FullName $childRelative))
+        foreach ($line in Convert-Directory $directory.FullName $childRelative) {
+            $lines.Add($line)
+        }
         $lines.Add("      </Directory>")
     }
 
@@ -54,7 +56,9 @@ $lines.Add('    <DirectoryRef Id="INSTALLFOLDER">')
 foreach ($directory in Get-ChildItem -LiteralPath $dist -Directory | Sort-Object Name) {
     $directoryId = Get-DirectoryId $directory.Name
     $lines.Add("      <Directory Id=`"$directoryId`" Name=`"$(Escape-Xml $directory.Name)`">")
-    $lines.AddRange((Convert-Directory $directory.FullName $directory.Name))
+    foreach ($line in Convert-Directory $directory.FullName $directory.Name) {
+        $lines.Add($line)
+    }
     $lines.Add("      </Directory>")
 }
 
