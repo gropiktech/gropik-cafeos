@@ -50,9 +50,13 @@
       </Directory>
     </StandardDirectory>
 
-    <Feature Id="MainFeature" Title="Gropik CaféOS" Level="1" ConfigurableDirectory="INSTALLFOLDER">
+    <ComponentGroup Id="DistFiles" Directory="INSTALLFOLDER">
       <!-- every file of the dist folder: server, agent, launcher, setup.ps1, docs -->
-      <Files Directory="INSTALLFOLDER" Include="$(DistDir)\**" />
+      <Files Include="$(DistDir)\**" />
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="Gropik CaféOS" Level="1" ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentGroupRef Id="DistFiles" />
       <ComponentRef Id="OptRole" />
       <ComponentRef Id="OptCode" />
       <ComponentRef Id="OptName" />
