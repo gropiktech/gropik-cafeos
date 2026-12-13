@@ -88,7 +88,9 @@ jobs:
           $wix = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
           if (-not (Test-Path $wix)) { throw "wix.exe not found at $wix" }
           New-Item -ItemType Directory -Force installer-out | Out-Null
-          & $wix build installer\Gropik.wxs -arch x64 -sval -d "DistDir=$env:GITHUB_WORKSPACE\dist" -o installer-out\GropikCafeOS.msi
+          & (Join-Path $env:GITHUB_WORKSPACE 'tools\generate-wix-files.ps1') -DistDir "$env:GITHUB_WORKSPACE\dist" -Output installer\Gropik.generated.wxs
+          if ($LASTEXITCODE -ne 0) { throw "Generating the WiX file fragment failed" }
+          & $wix build installer\Gropik.wxs installer\Gropik.generated.wxs -arch x64 -o installer-out\GropikCafeOS.msi
           if ($LASTEXITCODE -ne 0) { throw "wix build failed (exit code $LASTEXITCODE)" }
           if (-not (Test-Path installer-out\GropikCafeOS.msi)) { throw "installer-out\GropikCafeOS.msi was not produced" }
 

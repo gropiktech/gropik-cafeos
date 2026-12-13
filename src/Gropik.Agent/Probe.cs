@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using Gropik.Core;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Win32;
 
 namespace Gropik.Agent;
