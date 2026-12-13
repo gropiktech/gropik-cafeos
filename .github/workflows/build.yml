@@ -1,0 +1,114 @@
+# Compiles everything on a real Windows machine, runs all tests, and produces the installers.
+# Use: put this folder in a (private) GitHub repository and push. Actions tab > latest run > Artifacts.
+#   GropikCafeOS-Setup-exe  the single-file installer
+#   GropikCafeOS-msi        the MSI (silent / IT deployment)
+#   Gropik-CafeOS-Setup     the zip with Setup.cmd
+#   test-results            the .trx files
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # global.json pins the .NET 8 SDK. Without it the runner's newest SDK (.NET 10) is used, and "dotnet new sln"
+      # then creates Gropik.slnx instead of Gropik.sln.
+      - name: Show the SDK in use
+        run: |
+          dotnet --list-sdks
+          $v = (dotnet --version)
+          Write-Host "dotnet in use: $v"
+          if (-not $v.StartsWith('8.')) { throw "Expected the .NET 8 SDK (pinned by global.json) but dotnet is $v." }
+
+      - name: Create or reuse the solution
+        id: sln
+        run: ./tools/init-solution.ps1
+
+      - name: List the projects in the solution
+        run: |
+          dotnet sln "${{ steps.sln.outputs.solution }}" list
+          if ($LASTEXITCODE -ne 0) { throw "dotnet sln list failed" }
+
+      - name: Restore
+        run: |
+          dotnet restore "${{ steps.sln.outputs.solution }}"
+          if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed" }
+
+      - name: Build
+        run: |
+          dotnet build "${{ steps.sln.outputs.solution }}" -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
+
+      - name: Test
+        run: |
+          dotnet test "${{ steps.sln.outputs.solution }}" -c Release --no-build --logger trx --results-directory TestResults
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test failed" }
+
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/**
+          if-no-files-found: warn
+
+      - name: Package (publish server, agent and launcher; make dist and the zip)
+        run: ./tools/build.ps1 -PackageOnly
+
+      - name: Build the single-file installer (Inno Setup)
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Installing Inno Setup failed" }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found at $iscc" }
+          & $iscc installer\Gropik.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE)" }
+          if (-not (Test-Path installer-out\GropikCafeOS-Setup.exe)) { throw "installer-out\GropikCafeOS-Setup.exe was not produced" }
+
+      - name: Build the MSI (WiX 4)
+        run: |
+          dotnet tool install --global wix --version 4.0.5
+          if ($LASTEXITCODE -ne 0) { throw "Installing the WiX tool failed" }
+          $wix = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
+          if (-not (Test-Path $wix)) { throw "wix.exe not found at $wix" }
+          New-Item -ItemType Directory -Force installer-out | Out-Null
+          & $wix build installer\Gropik.wxs -arch x64 -sval -d "DistDir=$env:GITHUB_WORKSPACE\dist" -o installer-out\GropikCafeOS.msi
+          if ($LASTEXITCODE -ne 0) { throw "wix build failed (exit code $LASTEXITCODE)" }
+          if (-not (Test-Path installer-out\GropikCafeOS.msi)) { throw "installer-out\GropikCafeOS.msi was not produced" }
+
+      - name: Keep the installer program
+        uses: actions/upload-artifact@v4
+        with:
+          name: GropikCafeOS-Setup-exe
+          path: installer-out/GropikCafeOS-Setup.exe
+          if-no-files-found: error
+
+      - name: Keep the MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: GropikCafeOS-msi
+          path: installer-out/GropikCafeOS.msi
+          if-no-files-found: error
+
+      - name: Keep the installer package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gropik-CafeOS-Setup
+          path: Gropik-CafeOS-Setup.zip
+          if-no-files-found: error

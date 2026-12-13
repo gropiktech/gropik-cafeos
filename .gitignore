@@ -1,0 +1,10 @@
+# build output
+bin/
+obj/
+dist/
+installer-out/
+TestResults/
+Gropik-CafeOS-Setup.zip
+# local tooling
+.vs/
+*.user

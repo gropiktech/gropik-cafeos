@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gropik CaféOS MSI (WiX Toolset 4). For IT-style deployment: silent installs, group policy, Intune, scripts.
+  Build:  dotnet tool install -g wix (version 4.0.5, see the README)
+          wix build installer\Gropik.wxs -arch x64 -d DistDir=<full path to the dist folder> -o installer-out\GropikCafeOS.msi
+  (tools\build.ps1 must have created dist\ first.) For a guided installation with a wizard use GropikCafeOS-Setup.exe instead.
+
+  The MSI copies the program files, then runs setup.ps1, the same script the .exe uses. What you type (ROLE, PAIRCODE, ...) is written to the
+  registry for setup.ps1 to read and delete, never put on a command line.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Gropik CaféOS" Manufacturer="Gropik" Version="1.0.0.0" UpgradeCode="6B8E4C0A-3D1F-4E52-9A7B-2F5C8D9E1A34" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Gropik CaféOS is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Options. PAIRCODE is a one-time secret, so it is hidden from the install log. -->
+    <Property Id="ROLE" Secure="yes" />
+    <Property Id="PAIRCODE" Secure="yes" Hidden="yes" />
+    <Property Id="PCNAME" Secure="yes" />
+    <Property Id="SERVERURL" Secure="yes" />
+    <Property Id="FINGERPRINT" Secure="yes" />
+    <Property Id="PAIRED">
+      <DirectorySearch Id="GropikData" Path="C:\ProgramData\Gropik">
+        <FileSearch Id="AgentJson" Name="agent.json" />
+      </DirectorySearch>
+    </Property>
+
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR Installed OR ROLE=&quot;Server&quot; OR ROLE=&quot;Client&quot;"
+            Message="Say what this PC is. Server:  msiexec /i GropikCafeOS.msi ROLE=Server /qb      Client:  msiexec /i GropikCafeOS.msi ROLE=Client PAIRCODE=1234-5678 PCNAME=PC-01 FINGERPRINT=AB:CD:... /qb   (for a guided install with a wizard, use GropikCafeOS-Setup.exe)" />
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR Installed OR ROLE&lt;&gt;&quot;Client&quot; OR PAIRCODE&lt;&gt;&quot;&quot; OR PAIRED&lt;&gt;&quot;&quot;"
+            Message="A client needs PAIRCODE (from the dashboard: Settings, Generate pairing code). A PC that is already paired can be upgraded without it." />
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR Installed OR PAIRCODE=&quot;&quot; OR (PCNAME&lt;&gt;&quot;&quot; AND FINGERPRINT&lt;&gt;&quot;&quot;)"
+            Message="With PAIRCODE you must also give PCNAME (for example PC-01) and FINGERPRINT (the server certificate fingerprint shown in the dashboard Settings)." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="GropikFolder" Name="Gropik">
+        <Directory Id="INSTALLFOLDER" Name="Setup">
+          <!-- every file of the dist folder: server, agent, launcher, setup.ps1, docs -->
+          <Files Include="$(DistDir)\**" />
+
+          <!-- Typed options, only the ones that were given. setup.ps1 reads them and deletes the key. -->
+          <Component Id="OptRole" Guid="*"><Condition>ROLE</Condition>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Role" Value="[ROLE]" Type="string" KeyPath="yes" /></Component>
+          <Component Id="OptCode" Guid="*"><Condition>PAIRCODE</Condition>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Code" Value="[PAIRCODE]" Type="string" KeyPath="yes" /></Component>
+          <Component Id="OptName" Guid="*"><Condition>PCNAME</Condition>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Name" Value="[PCNAME]" Type="string" KeyPath="yes" /></Component>
+          <Component Id="OptServer" Guid="*"><Condition>SERVERURL</Condition>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Server" Value="[SERVERURL]" Type="string" KeyPath="yes" /></Component>
+          <Component Id="OptFingerprint" Guid="*"><Condition>FINGERPRINT</Condition>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Gropik\Setup" Name="Fingerprint" Value="[FINGERPRINT]" Type="string" KeyPath="yes" /></Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- The command lines contain no typed text, so there is nothing to inject. Run from the install folder as the system account. -->
+    <CustomAction Id="RunSetup" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File setup.ps1 -FromRegistry" />
+    <CustomAction Id="RunUninstall" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File setup.ps1 -Uninstall" />
+    <InstallExecuteSequence>
+      <Custom Action="RunSetup" Before="InstallFinalize" Condition="NOT REMOVE" />
+      <!-- not during an upgrade: the data and the services stay, and RunSetup replaces the program files -->
+      <Custom Action="RunUninstall" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>
